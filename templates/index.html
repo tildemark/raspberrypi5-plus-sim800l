@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIM800L GSM Tester — Raspberry Pi 5</title>
+  <meta name="description" content="Web dashboard to test and control the SIM800L GSM module connected to a Raspberry Pi 5." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Design Tokens ────────────────────────────────── */
+    :root {
+      --bg:           #0d0f1a;
+      --surface:      #161928;
+      --surface2:     #1e2338;
+      --border:       #2a3050;
+      --accent:       #5b6ef5;
+      --accent-glow:  rgba(91,110,245,0.25);
+      --green:        #22d3a5;
+      --green-glow:   rgba(34,211,165,0.2);
+      --red:          #f25c7e;
+      --red-glow:     rgba(242,92,126,0.2);
+      --yellow:       #f5a623;
+      --text:         #e2e8f0;
+      --text-dim:     #7a8ba8;
+      --radius:       14px;
+      --radius-sm:    8px;
+      --transition:   0.2s ease;
+    }
+
+    /* ── Base ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Animated background grid */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(91,110,245,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(91,110,245,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Layout ───────────────────────────────────────── */
+    .app-wrapper {
+      position: relative;
+      z-index: 1;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px 16px 60px;
+    }
+
+    /* ── Header ───────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+
+    .header-icon {
+      width: 52px; height: 52px;
+      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px;
+      box-shadow: 0 0 20px var(--accent-glow);
+      flex-shrink: 0;
+    }
+
+    .header-text h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+
+    .header-text p {
+      font-size: 13px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .connection-pill {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 100px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      transition: background var(--transition), box-shadow var(--transition);
+    }
+
+    .dot.online  { background: var(--green); box-shadow: 0 0 8px var(--green-glow); }
+    .dot.offline { background: var(--red);   box-shadow: 0 0 8px var(--red-glow); }
+
+    /* ── Card ─────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 20px;
+      transition: border-color var(--transition);
+    }
+
+    .card:hover { border-color: rgba(91,110,245,0.4); }
+
+    .card-title {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 16px;
+    }
+
+    /* ── Grid ─────────────────────────────────────────── */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    @media (max-width: 768px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+
+    /* ── Connect Panel ────────────────────────────────── */
+    .connect-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      min-width: 140px;
+    }
+
+    label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-dim);
+    }
+
+    input, select, textarea {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      padding: 10px 14px;
+      transition: border-color var(--transition), box-shadow var(--transition);
+      outline: none;
+      width: 100%;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    textarea { resize: vertical; min-height: 80px; }
+
+    /* ── Buttons ──────────────────────────────────────── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all var(--transition);
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #7c3aed);
+      color: #fff;
+      box-shadow: 0 4px 12px var(--accent-glow);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px var(--accent-glow);
+    }
+
+    .btn-success {
+      background: linear-gradient(135deg, #10b981, var(--green));
+      color: #fff;
+      box-shadow: 0 4px 12px var(--green-glow);
+    }
+
+    .btn-success:hover { transform: translateY(-1px); }
+
+    .btn-danger {
+      background: linear-gradient(135deg, #e11d48, var(--red));
+      color: #fff;
+      box-shadow: 0 4px 12px var(--red-glow);
+    }
+
+    .btn-danger:hover { transform: translateY(-1px); }
+
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+
+    .btn-sm { padding: 7px 14px; font-size: 12px; }
+
+    /* ── Status Grid ──────────────────────────────────── */
+    .stat-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      text-align: center;
+    }
+
+    .stat-card .stat-icon { font-size: 24px; margin-bottom: 8px; }
+    .stat-card .stat-label { font-size: 11px; color: var(--text-dim); letter-spacing: 0.5px; text-transform: uppercase; }
+    .stat-card .stat-value { font-size: 18px; font-weight: 700; margin: 4px 0 2px; }
+    .stat-card .stat-sub { font-size: 11px; color: var(--text-dim); }
+
+    /* Signal Bar */
+    .signal-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      justify-content: center;
+      margin: 6px 0;
+    }
+    .signal-bars span {
+      width: 6px;
+      background: var(--border);
+      border-radius: 2px;
+      transition: background var(--transition);
+    }
+    .signal-bars span:nth-child(1) { height: 8px; }
+    .signal-bars span:nth-child(2) { height: 14px; }
+    .signal-bars span:nth-child(3) { height: 20px; }
+    .signal-bars span:nth-child(4) { height: 26px; }
+    .signal-bars span.active { background: var(--green); }
+
+    /* Status badge */
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 100px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-green { background: var(--green-glow); color: var(--green); border: 1px solid var(--green); }
+    .badge-red   { background: var(--red-glow);   color: var(--red);   border: 1px solid var(--red); }
+    .badge-yellow{ background: rgba(245,166,35,0.15); color: var(--yellow); border: 1px solid var(--yellow); }
+
+    /* ── SMS List ─────────────────────────────────────── */
+    .sms-list { display: flex; flex-direction: column; gap: 10px; }
+
+    .sms-item {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .sms-avatar {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+
+    .sms-meta { flex: 1; min-width: 0; }
+    .sms-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .sms-from { font-weight: 600; font-size: 14px; }
+    .sms-time { font-size: 11px; color: var(--text-dim); }
+    .sms-body { font-size: 13px; color: var(--text-dim); margin-top: 4px; word-break: break-word; }
+
+    /* ── Terminal / AT Console ────────────────────────── */
+    .terminal {
+      background: #050709;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      max-height: 300px;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+    }
+
+    .terminal-line { margin-bottom: 4px; line-height: 1.6; }
+    .terminal-line.cmd  { color: var(--accent); }
+    .terminal-line.resp { color: var(--green); }
+    .terminal-line.err  { color: var(--red); }
+    .terminal-line.info { color: var(--text-dim); }
+
+    .terminal-input-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .terminal-input-row input {
+      font-family: 'JetBrains Mono', monospace;
+      flex: 1;
+    }
+
+    /* ── Tabs ─────────────────────────────────────────── */
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+
+    .tab {
+      padding: 10px 18px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-dim);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all var(--transition);
+      user-select: none;
+    }
+
+    .tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    .tab:hover:not(.active) { color: var(--text); }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; animation: fadeIn 0.25s ease; }
+
+    /* ── Toast ────────────────────────────────────────── */
+    #toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 9999;
+    }
+
+    .toast {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 18px;
+      font-size: 13px;
+      min-width: 220px;
+      max-width: 320px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      animation: slideIn 0.3s ease;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+
+    .toast.success { border-left: 3px solid var(--green); }
+    .toast.error   { border-left: 3px solid var(--red); }
+    .toast.info    { border-left: 3px solid var(--accent); }
+
+    /* ── Spinner ──────────────────────────────────────── */
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    /* ── Animations ───────────────────────────────────── */
+    @keyframes fadeIn  { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
+    @keyframes spin    { to { transform: rotate(360deg); } }
+    @keyframes pulse   { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    .pulse { animation: pulse 2s infinite; }
+
+    /* ── Auto refresh indicator ───────────────────────── */
+    .refresh-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-left: auto;
+    }
+
+    .refresh-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: pulse 2s infinite;
+    }
+
+    /* ── Scrollbar ────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+<div class="app-wrapper">
+
+  <!-- Header -->
+  <header>
+    <div class="header-icon">📡</div>
+    <div class="header-text">
+      <h1>SIM800L GSM Tester</h1>
+      <p>Raspberry Pi 5 Dashboard — 2G/GPRS Module Control</p>
+    </div>
+    <div class="connection-pill">
+      <div class="dot" id="conn-dot"></div>
+      <span id="conn-label">Disconnected</span>
+    </div>
+  </header>
+
+  <!-- Connect Card -->
+  <div class="card" id="connect-card">
+    <div class="card-title">🔌 Serial Connection</div>
+    <div class="connect-row">
+      <div class="field">
+        <label for="port">Serial Port</label>
+        <input id="port" type="text" value="/dev/serial0" placeholder="/dev/serial0" />
+      </div>
+      <div class="field">
+        <label for="baudrate">Baud Rate</label>
+        <select id="baudrate">
+          <option value="115200" selected>115200</option>
+          <option value="9600">9600</option>
+          <option value="57600">57600</option>
+          <option value="38400">38400</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" id="btn-connect" onclick="connect()">
+        <span>Connect</span>
+      </button>
+      <button class="btn btn-ghost" id="btn-disconnect" onclick="disconnect()" disabled>
+        Disconnect
+      </button>
+    </div>
+  </div>
+
+  <!-- Status Cards -->
+  <div class="grid-3" id="status-grid" style="margin-bottom:20px;">
+    <div class="stat-card">
+      <div class="stat-icon">📶</div>
+      <div class="stat-label">Signal</div>
+      <div class="signal-bars">
+        <span id="sb1"></span><span id="sb2"></span>
+        <span id="sb3"></span><span id="sb4"></span>
+      </div>
+      <div class="stat-value" id="stat-signal">--</div>
+      <div class="stat-sub" id="stat-dbm">-- dBm</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🌐</div>
+      <div class="stat-label">Network</div>
+      <div class="stat-value" style="font-size:14px; margin-top:12px;" id="stat-network">--</div>
+      <div class="stat-sub" id="stat-operator">--</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">💳</div>
+      <div class="stat-label">SIM Card</div>
+      <div class="stat-value" style="font-size:14px; margin-top:12px;" id="stat-sim">--</div>
+      <div class="stat-sub" id="stat-battery">Battery: --</div>
+    </div>
+  </div>
+
+  <!-- Main Tabs -->
+  <div class="card">
+    <div class="tabs">
+      <div class="tab active" id="tab-sms"    onclick="switchTab('sms')">💬 SMS</div>
+      <div class="tab"        id="tab-call"   onclick="switchTab('call')">📞 Calls</div>
+      <div class="tab"        id="tab-ussd"   onclick="switchTab('ussd')">🔢 USSD</div>
+      <div class="tab"        id="tab-at"     onclick="switchTab('at')">⌨️ AT Console</div>
+    </div>
+
+    <!-- SMS Tab -->
+    <div class="tab-content active" id="content-sms">
+      <div class="grid-2">
+        <!-- Send SMS -->
+        <div>
+          <div class="card-title">Send SMS</div>
+          <div class="field" style="margin-bottom:12px;">
+            <label for="sms-to">Recipient Number</label>
+            <input id="sms-to" type="tel" placeholder="+639171234567" />
+          </div>
+          <div class="field" style="margin-bottom:14px;">
+            <label for="sms-body">Message</label>
+            <textarea id="sms-body" placeholder="Type your message here..." maxlength="160"></textarea>
+            <div style="font-size:11px; color:var(--text-dim); text-align:right; margin-top:4px;">
+              <span id="sms-char-count">0</span>/160
+            </div>
+          </div>
+          <button class="btn btn-success" id="btn-send-sms" onclick="sendSMS()" disabled>
+            Send SMS
+          </button>
+        </div>
+
+        <!-- Inbox -->
+        <div>
+          <div style="display:flex; align-items:center; margin-bottom:14px;">
+            <div class="card-title" style="margin-bottom:0;">Inbox</div>
+            <div class="refresh-badge" style="margin-left:auto;">
+              <div class="refresh-dot"></div>
+              <span>Auto-refresh 10s</span>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="loadSMS()" style="margin-left:10px;">↻ Refresh</button>
+          </div>
+          <div class="sms-list" id="sms-list">
+            <div style="color:var(--text-dim); font-size:13px; text-align:center; padding:24px 0;">
+              Connect to load messages
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Call Tab -->
+    <div class="tab-content" id="content-call">
+      <div class="card-title">Voice Call</div>
+      <div class="connect-row" style="margin-bottom:16px;">
+        <div class="field">
+          <label for="call-number">Phone Number</label>
+          <input id="call-number" type="tel" placeholder="+639171234567" />
+        </div>
+        <button class="btn btn-success" id="btn-dial" onclick="dial()" disabled>📞 Dial</button>
+        <button class="btn btn-danger"  id="btn-hangup" onclick="hangup()" disabled>📵 Hang Up</button>
+      </div>
+      <div id="call-status" style="font-size:13px; color:var(--text-dim); padding:12px; background:var(--surface2); border-radius:var(--radius-sm);">
+        No active call
+      </div>
+    </div>
+
+    <!-- USSD Tab -->
+    <div class="tab-content" id="content-ussd">
+      <div class="card-title">USSD Code</div>
+      <div style="margin-bottom:8px; font-size:13px; color:var(--text-dim);">
+        Send USSD codes for balance checks, promos, etc. (e.g. <code style="font-family:monospace;">*143#</code>)
+      </div>
+      <div class="connect-row" style="margin-bottom:16px;">
+        <div class="field">
+          <label for="ussd-code">USSD Code</label>
+          <input id="ussd-code" type="text" placeholder="*143#" />
+        </div>
+        <button class="btn btn-primary" id="btn-ussd" onclick="sendUSSD()" disabled>Send</button>
+      </div>
+      <!-- Quick USSD Buttons -->
+      <div style="margin-bottom:16px;">
+        <div class="card-title">Common Codes</div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button class="btn btn-ghost btn-sm" onclick="setUSSD('*143#')">*143# Globe</button>
+          <button class="btn btn-ghost btn-sm" onclick="setUSSD('*123#')">*123# Smart</button>
+          <button class="btn btn-ghost btn-sm" onclick="setUSSD('*#06#')">*#06# IMEI</button>
+          <button class="btn btn-ghost btn-sm" onclick="setUSSD('*136#')">*136# Sun</button>
+        </div>
+      </div>
+      <div id="ussd-response" style="display:none; padding:16px; background:var(--surface2); border-radius:var(--radius-sm); font-family:monospace; font-size:13px; border-left:3px solid var(--accent); white-space:pre-wrap; word-break:break-word;"></div>
+    </div>
+
+    <!-- AT Console Tab -->
+    <div class="tab-content" id="content-at">
+      <div class="card-title">Raw AT Command Terminal</div>
+
+      <!-- Quick commands -->
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;">
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT')">AT</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT+CSQ')">+CSQ</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT+CREG?')">+CREG?</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT+COPS?')">+COPS?</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT+CPIN?')">+CPIN?</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT+CBC')">+CBC</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT+GSN')">+GSN</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('ATI')">ATI</button>
+        <button class="btn btn-ghost btn-sm" onclick="quickAT('AT+CMGF=1')">CMGF=1</button>
+        <button class="btn btn-ghost btn-sm" onclick="clearTerminal()">🗑 Clear</button>
+      </div>
+
+      <div class="terminal" id="terminal">
+        <div class="terminal-line info">// SIM800L AT Command Console — Type commands below</div>
+      </div>
+      <div class="terminal-input-row">
+        <input id="at-input" type="text" placeholder="AT+CSQ" onkeydown="if(event.key==='Enter') sendAT()" />
+        <div class="field" style="max-width:100px; min-width:80px;">
+          <input id="at-delay" type="number" value="1.0" step="0.5" min="0.5" title="Response delay (s)" />
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-at" onclick="sendAT()" disabled>Send</button>
+      </div>
+      <div style="font-size:11px; color:var(--text-dim); margin-top:6px;">
+        Press <strong>Enter</strong> to send. Delay (seconds) sets how long to wait for response.
+      </div>
+    </div>
+  </div>
+
+</div><!-- /app-wrapper -->
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<script>
+  // ── State ────────────────────────────────────────
+  let connected = false;
+  let statusInterval = null;
+  let smsInterval = null;
+
+  // ── Connection ───────────────────────────────────
+  async function connect() {
+    const port = document.getElementById('port').value.trim();
+    const baudrate = document.getElementById('baudrate').value;
+    setBtnLoading('btn-connect', true, 'Connecting...');
+
+    try {
+      const res = await api('/api/connect', 'POST', { port, baudrate: parseInt(baudrate) });
+      if (res.success) {
+        setConnected(true);
+        toast('Connected to ' + port, 'success');
+        loadStatus();
+        loadSMS();
+        startAutoRefresh();
+      } else {
+        toast(res.message || 'Failed to connect', 'error');
+      }
+    } catch (e) {
+      toast('Connection error: ' + e.message, 'error');
+    } finally {
+      setBtnLoading('btn-connect', false, 'Connect');
+    }
+  }
+
+  async function disconnect() {
+    await api('/api/disconnect', 'POST');
+    setConnected(false);
+    stopAutoRefresh();
+    toast('Disconnected', 'info');
+    resetStatus();
+  }
+
+  function setConnected(state) {
+    connected = state;
+    document.getElementById('conn-dot').className   = 'dot ' + (state ? 'online' : 'offline');
+    document.getElementById('conn-label').textContent = state ? 'Connected' : 'Disconnected';
+    document.getElementById('btn-connect').disabled    = state;
+    document.getElementById('btn-disconnect').disabled = !state;
+    document.getElementById('btn-send-sms').disabled   = !state;
+    document.getElementById('btn-dial').disabled        = !state;
+    document.getElementById('btn-hangup').disabled      = !state;
+    document.getElementById('btn-ussd').disabled        = !state;
+    document.getElementById('btn-at').disabled          = !state;
+  }
+
+  // ── Status ───────────────────────────────────────
+  async function loadStatus() {
+    if (!connected) return;
+    try {
+      const s = await api('/api/status');
+
+      // Signal
+      const rssi = s.signal?.rssi ?? 0;
+      document.getElementById('stat-signal').textContent = s.signal?.level ?? '--';
+      const dbm = s.signal?.dbm;
+      document.getElementById('stat-dbm').textContent = dbm ? dbm + ' dBm' : 'No signal';
+      updateSignalBars(rssi);
+
+      // Network
+      const net = s.network;
+      document.getElementById('stat-network').innerHTML = net?.registered
+        ? `<span class="badge badge-green">${net.status}</span>`
+        : `<span class="badge badge-red">${net?.status ?? '--'}</span>`;
+      document.getElementById('stat-operator').textContent = s.operator || '--';
+
+      // SIM
+      const sim = s.sim ?? '--';
+      document.getElementById('stat-sim').innerHTML = sim === 'Ready'
+        ? `<span class="badge badge-green">Ready</span>`
+        : `<span class="badge badge-yellow">${sim}</span>`;
+
+      // Battery
+      const batt = s.battery;
+      if (batt?.voltage_v > 0) {
+        document.getElementById('stat-battery').textContent =
+          `Battery: ${batt.percent}% (${batt.voltage_v.toFixed(2)}V)`;
+      }
+    } catch (e) { /* silently fail */ }
+  }
+
+  function updateSignalBars(rssi) {
+    const levels = rssi >= 20 ? 4 : rssi >= 15 ? 3 : rssi >= 10 ? 2 : rssi >= 5 ? 1 : 0;
+    for (let i = 1; i <= 4; i++) {
+      document.getElementById('sb' + i).className = i <= levels ? 'active' : '';
+    }
+  }
+
+  function resetStatus() {
+    document.getElementById('stat-signal').textContent = '--';
+    document.getElementById('stat-dbm').textContent = '-- dBm';
+    document.getElementById('stat-network').textContent = '--';
+    document.getElementById('stat-operator').textContent = '--';
+    document.getElementById('stat-sim').textContent = '--';
+    document.getElementById('stat-battery').textContent = 'Battery: --';
+    updateSignalBars(0);
+  }
+
+  function startAutoRefresh() {
+    statusInterval = setInterval(loadStatus, 10000);
+    smsInterval    = setInterval(loadSMS,    10000);
+  }
+
+  function stopAutoRefresh() {
+    clearInterval(statusInterval);
+    clearInterval(smsInterval);
+  }
+
+  // ── SMS ──────────────────────────────────────────
+  async function loadSMS() {
+    if (!connected) return;
+    try {
+      const res = await api('/api/sms/list');
+      const list = document.getElementById('sms-list');
+      if (!res.messages || res.messages.length === 0) {
+        list.innerHTML = '<div style="color:var(--text-dim);font-size:13px;text-align:center;padding:24px 0;">No messages in inbox</div>';
+        return;
+      }
+      list.innerHTML = res.messages.map(m => `
+        <div class="sms-item">
+          <div class="sms-avatar">💬</div>
+          <div class="sms-meta">
+            <div class="sms-header">
+              <div class="sms-from">${escHtml(m.sender || 'Unknown')}</div>
+              <div class="sms-time">${escHtml(m.timestamp || '')}</div>
+            </div>
+            <div class="sms-body">${escHtml(m.body)}</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="deleteSMS(${m.index})" title="Delete">🗑</button>
+        </div>
+      `).join('');
+    } catch (e) { /* silent */ }
+  }
+
+  async function sendSMS() {
+    const number  = document.getElementById('sms-to').value.trim();
+    const message = document.getElementById('sms-body').value.trim();
+    if (!number || !message) { toast('Enter recipient and message', 'error'); return; }
+
+    setBtnLoading('btn-send-sms', true, 'Sending...');
+    try {
+      const res = await api('/api/sms/send', 'POST', { number, message });
+      if (res.success) {
+        toast('SMS sent! ✓', 'success');
+        document.getElementById('sms-body').value = '';
+        document.getElementById('sms-char-count').textContent = '0';
+      } else {
+        toast('Failed to send SMS', 'error');
+      }
+    } finally {
+      setBtnLoading('btn-send-sms', false, 'Send SMS');
+    }
+  }
+
+  async function deleteSMS(idx) {
+    const res = await api(`/api/sms/delete/${idx}`, 'DELETE');
+    if (res.success) { toast('Message deleted', 'info'); loadSMS(); }
+  }
+
+  document.getElementById('sms-body').addEventListener('input', function() {
+    document.getElementById('sms-char-count').textContent = this.value.length;
+  });
+
+  // ── Call ─────────────────────────────────────────
+  async function dial() {
+    const number = document.getElementById('call-number').value.trim();
+    if (!number) { toast('Enter a phone number', 'error'); return; }
+    setBtnLoading('btn-dial', true, 'Dialing...');
+    try {
+      const res = await api('/api/call/dial', 'POST', { number });
+      if (res.success) {
+        document.getElementById('call-status').innerHTML =
+          `<span class="badge badge-green pulse">● Calling ${escHtml(number)}</span>`;
+        toast('Call initiated', 'success');
+      } else {
+        toast('Call failed', 'error');
+      }
+    } finally {
+      setBtnLoading('btn-dial', false, '📞 Dial');
+    }
+  }
+
+  async function hangup() {
+    const res = await api('/api/call/hangup', 'POST');
+    if (res.success) {
+      document.getElementById('call-status').textContent = 'Call ended';
+      toast('Call ended', 'info');
+    }
+  }
+
+  // ── USSD ─────────────────────────────────────────
+  async function sendUSSD() {
+    const code = document.getElementById('ussd-code').value.trim();
+    if (!code) { toast('Enter a USSD code', 'error'); return; }
+    setBtnLoading('btn-ussd', true, 'Sending...');
+    try {
+      const res = await api('/api/ussd', 'POST', { code });
+      const el = document.getElementById('ussd-response');
+      el.style.display = 'block';
+      el.textContent = res.response || '(No response)';
+    } finally {
+      setBtnLoading('btn-ussd', false, 'Send');
+    }
+  }
+
+  function setUSSD(code) {
+    document.getElementById('ussd-code').value = code;
+  }
+
+  // ── AT Console ───────────────────────────────────
+  async function sendAT() {
+    const input = document.getElementById('at-input');
+    const cmd   = input.value.trim();
+    if (!cmd) return;
+    const delay = parseFloat(document.getElementById('at-delay').value) || 1.0;
+
+    addTerminalLine('› ' + cmd, 'cmd');
+    input.value = '';
+
+    try {
+      const res = await api('/api/at', 'POST', { command: cmd, delay });
+      const lines = (res.response || '').split('\n');
+      lines.forEach(l => {
+        if (l.trim()) addTerminalLine(l, l.includes('ERROR') ? 'err' : 'resp');
+      });
+    } catch (e) {
+      addTerminalLine('ERROR: ' + e.message, 'err');
+    }
+  }
+
+  function quickAT(cmd) {
+    document.getElementById('at-input').value = cmd;
+    sendAT();
+  }
+
+  function addTerminalLine(text, type = 'resp') {
+    const terminal = document.getElementById('terminal');
+    const div = document.createElement('div');
+    div.className = `terminal-line ${type}`;
+    div.textContent = text;
+    terminal.appendChild(div);
+    terminal.scrollTop = terminal.scrollHeight;
+  }
+
+  function clearTerminal() {
+    document.getElementById('terminal').innerHTML =
+      '<div class="terminal-line info">// Terminal cleared</div>';
+  }
+
+  // ── Tabs ─────────────────────────────────────────
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    document.getElementById('content-' + name).classList.add('active');
+  }
+
+  // ── Toast ─────────────────────────────────────────
+  function toast(message, type = 'info') {
+    const icons = { success: '✓', error: '✗', info: 'ℹ' };
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `<span>${icons[type] || 'ℹ'}</span><span>${escHtml(message)}</span>`;
+    document.getElementById('toast-container').appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  // ── Helpers ──────────────────────────────────────
+  async function api(url, method = 'GET', body = null) {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  function setBtnLoading(id, loading, text) {
+    const btn = document.getElementById(id);
+    btn.disabled = loading;
+    btn.innerHTML = loading
+      ? `<div class="spinner"></div><span>${text}</span>`
+      : text;
+  }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+</script>
+</body>
+</html>
